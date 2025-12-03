@@ -21,6 +21,7 @@ ENVIRONMENT = "production"
 MAX_MESSAGE_LENGTH = "1000"
 RATE_LIMIT_REQUESTS = "20"
 RATE_LIMIT_WINDOW_MS = "60000"
+DEFAULT_VERSION = "default"  # Set to "v1" to use old prompts by default, or "default" for new prompts
 
 # Secrets (set with: wrangler secret put SECRET_NAME)
 # - GEMINI_API_KEY: Your Google Gemini API key

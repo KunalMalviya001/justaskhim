@@ -7,6 +7,7 @@ export interface Env {
     MAX_MESSAGE_LENGTH?: string;
     RATE_LIMIT_REQUESTS?: string;
     RATE_LIMIT_WINDOW_MS?: string;
+    DEFAULT_VERSION?: string; // 'default' or 'v1'
 }
 
 export interface ChatRequest {
@@ -20,6 +21,7 @@ export interface ChatResponse {
     intent: Intent;
     sessionId: string;
     timestamp: number;
+    version?: string; // 'default' or 'v1'
 }
 
 export interface Message {

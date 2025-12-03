@@ -8,6 +8,7 @@ export interface ChatResponse {
   intent: Intent;
   sessionId: string;
   timestamp: number;
+  version?: string; // 'default' or 'v1'
 }
 
 export interface ChatError {
@@ -21,15 +22,22 @@ export interface ChatError {
  * @param currentInput User's message
  * @param sessionId Session ID for conversation tracking
  * @param history Conversation history (optional, for future use)
+ * @param version API version to use ('default' or 'v1', optional)
  * @returns AI response
  */
 export const sendMessageToJesus = async (
   currentInput: string,
   sessionId: string,
-  history?: Message[]
+  history?: Message[],
+  version?: string
 ): Promise<ChatResponse> => {
   try {
-    const response = await fetch(`${API_URL}/api/chat`, {
+    // Add version as query parameter if provided
+    const url = version 
+      ? `${API_URL}/api/chat?version=${version}`
+      : `${API_URL}/api/chat`;
+    
+    const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { GeminiService } from './services/gemini';
+import { GeminiServiceV1 } from './services/gemini-v1';
 import { DatabaseService } from './db/database';
 import {
     securityMiddleware,
@@ -36,10 +37,29 @@ app.use('/api/chat', securityMiddleware);
  * Health check endpoint
  */
 app.get('/api/health', (c) => {
+    const defaultVersion = c.env.DEFAULT_VERSION || 'default';
     return c.json({
         status: 'ok',
+        version: defaultVersion,
+        availableVersions: ['default', 'v1'],
         timestamp: Date.now(),
         environment: c.env.ENVIRONMENT || 'production'
+    });
+});
+
+/**
+ * Get current version endpoint
+ * GET /api/version
+ */
+app.get('/api/version', (c) => {
+    const defaultVersion = c.env.DEFAULT_VERSION || 'default';
+    return c.json({
+        current: defaultVersion,
+        available: ['default', 'v1'],
+        description: {
+            default: 'Latest version with OUTPUT_ANALYSIS.md improvements',
+            v1: 'Version before OUTPUT_ANALYSIS.md changes (original prompts)'
+        }
     });
 });
 
@@ -70,8 +90,14 @@ app.post('/api/chat', async (c) => {
 
         const { message, sessionId } = body;
 
-        // Initialize services
-        const gemini = new GeminiService(c.env.GEMINI_API_KEY);
+        // Get version from query parameter, header, or environment variable (default: "default")
+        const versionParam = c.req.query('version') || c.req.header('X-API-Version');
+        const version = versionParam || c.env.DEFAULT_VERSION || 'default';
+        
+        // Initialize appropriate service based on version
+        const gemini = version === 'v1' 
+            ? new GeminiServiceV1(c.env.GEMINI_API_KEY)
+            : new GeminiService(c.env.GEMINI_API_KEY);
         const db = new DatabaseService(c.env.DB);
 
         // Get or create session
@@ -114,7 +140,8 @@ app.post('/api/chat', async (c) => {
             text,
             intent,
             sessionId,
-            timestamp: Date.now()
+            timestamp: Date.now(),
+            version // Include version in response for debugging
         };
 
         return c.json(response);
