@@ -1,0 +1,33 @@
+{
+    "name": "justaskhim-worker",
+    "version": "1.0.0",
+    "description": "Secure Cloudflare Worker API for JustAskHim",
+    "main": "src/index.ts",
+    "scripts": {
+        "dev": "wrangler dev",
+        "deploy": "wrangler deploy",
+        "build": "esbuild src/index.ts --bundle --outfile=dist/index.js --format=esm --external:node:async_hooks",
+        "test": "vitest",
+        "type-check": "tsc --noEmit"
+    },
+    "keywords": [
+        "cloudflare",
+        "workers",
+        "hono",
+        "gemini"
+    ],
+    "author": "",
+    "license": "MIT",
+    "dependencies": {
+        "@google/genai": "^1.30.0",
+        "@google/generative-ai": "^0.21.0",
+        "hono": "^4.10.7"
+    },
+    "devDependencies": {
+        "@cloudflare/workers-types": "^4.20251202.0",
+        "esbuild": "^0.24.2",
+        "typescript": "^5.9.3",
+        "vitest": "^2.1.8",
+        "wrangler": "^4.51.0"
+    }
+}

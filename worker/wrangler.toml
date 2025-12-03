@@ -1,0 +1,26 @@
+name = "justaskhim"
+main = "src/index.ts"
+compatibility_date = "2024-12-03"
+
+# D1 Database Binding
+# IMPORTANT: After creating your D1 database with:
+#   wrangler d1 create justaskhim
+# Replace the database_id below with the actual ID from the output
+[[d1_databases]]
+binding = "DB"
+database_name = "justaskhim"
+database_id = "a927c244-ac8b-4139-abda-e781405cc2b9"
+
+# Build configuration
+[build]
+command = "npm run build"
+
+# Environment variables (non-sensitive)
+[vars]
+ENVIRONMENT = "production"
+MAX_MESSAGE_LENGTH = "1000"
+RATE_LIMIT_REQUESTS = "20"
+RATE_LIMIT_WINDOW_MS = "60000"
+
+# Secrets (set with: wrangler secret put SECRET_NAME)
+# - GEMINI_API_KEY: Your Google Gemini API key

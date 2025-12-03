@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@ax-llm/ax": "^15.0.4",
+    "dotenv": "^17.2.3"
+  }
+}
