@@ -218,7 +218,8 @@ app.delete('/api/history/:sessionId', async (c) => {
 app.get('/', (c) => {
     return c.json({
         name: 'Jesus Chatbot API',
-        version: '1.0.0',
+        version: 'default (current)',
+        description: 'Latest version with OUTPUT_ANALYSIS.md improvements',
         endpoints: {
             health: 'GET /api/health',
             chat: 'POST /api/chat',

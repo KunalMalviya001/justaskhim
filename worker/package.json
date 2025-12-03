@@ -6,7 +6,9 @@
     "scripts": {
         "dev": "wrangler dev",
         "deploy": "wrangler deploy",
+        "deploy:v1": "wrangler deploy --config wrangler-v1.toml",
         "build": "esbuild src/index.ts --bundle --outfile=dist/index.js --format=esm --external:node:async_hooks",
+        "build:v1": "esbuild src/index-v1.ts --bundle --outfile=dist/index-v1.js --format=esm --external:node:async_hooks",
         "test": "vitest",
         "type-check": "tsc --noEmit"
     },

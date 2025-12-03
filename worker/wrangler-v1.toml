@@ -1,0 +1,25 @@
+name = "justaskhim-v1"
+main = "src/index-v1.ts"
+compatibility_date = "2024-12-03"
+
+# D1 Database Binding
+# Uses the same database as the main worker
+[[d1_databases]]
+binding = "DB"
+database_name = "justaskhim"
+database_id = "a927c244-ac8b-4139-abda-e781405cc2b9"
+
+# Build configuration
+[build]
+command = "npm run build:v1"
+
+# Environment variables (non-sensitive)
+[vars]
+ENVIRONMENT = "production"
+MAX_MESSAGE_LENGTH = "1000"
+RATE_LIMIT_REQUESTS = "20"
+RATE_LIMIT_WINDOW_MS = "60000"
+
+# Secrets (set with: wrangler secret put SECRET_NAME)
+# - GEMINI_API_KEY: Your Google Gemini API key (shared with main worker)
+
