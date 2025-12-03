@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ChatBubble } from './components/ChatBubble';
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { sendMessageToJesus, clearConversationHistory } from './services/gemini';
@@ -13,7 +14,11 @@ const generateUUID = () => {
   });
 };
 
-const App: React.FC = () => {
+interface AppProps {
+  version: 'default' | 'v1';
+}
+
+const App: React.FC<AppProps> = ({ version }) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -21,6 +26,7 @@ const App: React.FC = () => {
   const [sessionId, setSessionId] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
 
   // Initialize session ID on mount
   useEffect(() => {
@@ -33,6 +39,11 @@ const App: React.FC = () => {
       localStorage.setItem('jesus-chat-session-id', newSessionId);
     }
   }, []);
+
+  // Clear messages when version changes (different API behavior)
+  useEffect(() => {
+    setMessages([]);
+  }, [version]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -62,8 +73,8 @@ const App: React.FC = () => {
     setIsLoading(true);
 
     try {
-      // API call with session ID
-      const response = await sendMessageToJesus(userText, sessionId, messages);
+      // API call with session ID and version
+      const response = await sendMessageToJesus(userText, sessionId, messages, version);
 
       const botMessage: Message = {
         id: `${sessionId}-${Date.now()}-model`,
@@ -112,37 +123,67 @@ const App: React.FC = () => {
             </div>
             <div>
               <h1 className="text-xl font-bold text-stone-900 serif tracking-tight">JustAskHim</h1>
-              <p className="text-xs text-stone-500 font-medium">Conversational Mode</p>
+              <p className="text-xs text-stone-500 font-medium">
+                Conversational Mode {version === 'v1' && <span className="text-amber-600">(V1)</span>}
+              </p>
             </div>
           </div>
-          <button
-            onClick={async () => {
-              if (window.confirm("Clear conversation history?")) {
-                try {
-                  // Clear server-side history
-                  await clearConversationHistory(sessionId);
+          <div className="flex items-center gap-3">
+            {/* Version Selector */}
+            <div className="flex items-center gap-2">
+              <label htmlFor="version-select" className="text-xs text-stone-500 font-medium sr-only">
+                API Version
+              </label>
+              <select
+                id="version-select"
+                value={version}
+                onChange={(e) => {
+                  const newVersion = e.target.value;
+                  // Navigate to the version route
+                  if (newVersion === 'v1') {
+                    navigate('/v1');
+                  } else {
+                    navigate('/');
+                  }
+                }}
+                className="text-xs text-stone-700 bg-stone-50 border border-stone-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-300 transition-all cursor-pointer"
+                title="Select API Version"
+                aria-label="Select API Version"
+              >
+                <option value="default">Default</option>
+                <option value="v1">V1</option>
+              </select>
+            </div>
+            <button
+              onClick={async () => {
+                if (window.confirm("Clear conversation history?")) {
+                  try {
+                    // Clear server-side history
+                    await clearConversationHistory(sessionId);
 
-                  // Clear local messages
-                  setMessages([]);
+                    // Clear local messages
+                    setMessages([]);
 
-                  // Create new session
-                  const newSessionId = generateUUID();
-                  setSessionId(newSessionId);
-                  localStorage.setItem('jesus-chat-session-id', newSessionId);
-                } catch (error) {
-                  console.error('Failed to clear history:', error);
-                  // Still clear local messages even if server clear fails
-                  setMessages([]);
+                    // Create new session
+                    const newSessionId = generateUUID();
+                    setSessionId(newSessionId);
+                    localStorage.setItem('jesus-chat-session-id', newSessionId);
+                  } catch (error) {
+                    console.error('Failed to clear history:', error);
+                    // Still clear local messages even if server clear fails
+                    setMessages([]);
+                  }
                 }
-              }
-            }}
-            className="text-stone-400 hover:text-red-500 transition-colors p-2"
-            title="Clear Chat"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
-            </svg>
-          </button>
+              }}
+              className="text-stone-400 hover:text-red-500 transition-colors p-2"
+              title="Clear Chat"
+              aria-label="Clear Chat"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+              </svg>
+            </button>
+          </div>
         </div>
       </header>
 
