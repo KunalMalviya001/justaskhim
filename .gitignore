@@ -1,3 +1,12 @@
+# Dependencies
+node_modules/
+
+# Build artifacts
+dist/
+dist-ssr/
+justaskhim/dist/
+.wrangler/
+
 # Logs
 logs
 *.log
@@ -6,16 +15,21 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+current.output
+scripts.output
 
-node_modules
-dist
-dist-ssr
+# Environment variables
+.env*
 *.local
+.dev.vars
+
+# Archives
+*.zip
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
 *.suo
 *.ntvs*
