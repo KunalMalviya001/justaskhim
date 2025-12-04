@@ -250,3 +250,4 @@ If you previously deployed `justaskhim-v1` separately:
 - `worker/src/services/gemini-v1.ts` - V1 version service
 - `worker/wrangler.toml` - Configuration with `DEFAULT_VERSION`
 
+
