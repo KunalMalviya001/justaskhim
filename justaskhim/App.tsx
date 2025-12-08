@@ -15,7 +15,7 @@ const generateUUID = () => {
 };
 
 interface AppProps {
-  version: 'default' | 'v1';
+  version: 'default' | 'v1' | 'v2';
 }
 
 const App: React.FC<AppProps> = ({ version }) => {

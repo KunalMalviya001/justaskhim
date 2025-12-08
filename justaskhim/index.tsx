@@ -16,6 +16,7 @@ root.render(
       <Routes>
         <Route path="/" element={<App version="default" />} />
         <Route path="/v1" element={<App version="v1" />} />
+        <Route path="/v2" element={<App version="v2" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
