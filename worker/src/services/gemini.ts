@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from '@google/generative-ai';
 import type { Intent, Message } from '../types';
 
 // Prompts matching the original implementation
@@ -96,12 +96,10 @@ RULES:
 8. NO DOCTRINE DUMPING: Keep it relational and conversational, not academic. Speak as one who knows scripture and also knows their heart.
 `;
 
-// Model fallback sequence (best to least preferred)
+// Model fallback sequence
 const MODEL_FALLBACK_SEQUENCE = [
-    'gemini-flash-latest',
-    'gemini-flash-lite-latest',
-    'gemini-2.0-flash',
-    'gemini-2.0-flash-lite'
+    'gemini-2.5-flash-native-audio-dialog',
+    'gemini-2.0-flash-exp'
 ];
 
 // Production-friendly error message
@@ -163,27 +161,27 @@ export class GeminiService {
                     },
                     safetySettings: [
                         {
-                            category: 'HARM_CATEGORY_HARASSMENT',
-                            threshold: 'OFF' as const
+                            category: HarmCategory.HARM_CATEGORY_HARASSMENT,
+                            threshold: HarmBlockThreshold.BLOCK_NONE
                         },
                         {
-                            category: 'HARM_CATEGORY_HATE_SPEECH',
-                            threshold: 'OFF' as const
+                            category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+                            threshold: HarmBlockThreshold.BLOCK_NONE
                         },
                         {
-                            category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT',
-                            threshold: 'OFF' as const
+                            category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+                            threshold: HarmBlockThreshold.BLOCK_NONE
                         },
                         {
-                            category: 'HARM_CATEGORY_DANGEROUS_CONTENT',
-                            threshold: 'OFF' as const
+                            category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+                            threshold: HarmBlockThreshold.BLOCK_NONE
                         }
                     ]
                 });
 
                 const result = await model.generateContent(prompt);
                 const response = result.response;
-                
+
                 // Try to get text - might throw if PROHIBITED_CONTENT
                 let text: string;
                 try {
@@ -216,7 +214,7 @@ export class GeminiService {
             } catch (error) {
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 console.warn(`Intent classification failed with model ${modelName}:`, errorMessage);
-                
+
                 // If error is retryable, try next model
                 if (this.isRetryableError(error)) {
                     console.log(`Retrying classification with next model...`);
@@ -255,27 +253,27 @@ export class GeminiService {
             },
             safetySettings: [
                 {
-                    category: 'HARM_CATEGORY_HARASSMENT',
-                    threshold: 'OFF' as const
+                    category: HarmCategory.HARM_CATEGORY_HARASSMENT,
+                    threshold: HarmBlockThreshold.BLOCK_NONE
                 },
                 {
-                    category: 'HARM_CATEGORY_HATE_SPEECH',
-                    threshold: 'OFF' as const
+                    category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+                    threshold: HarmBlockThreshold.BLOCK_NONE
                 },
                 {
-                    category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT',
-                    threshold: 'OFF' as const
+                    category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+                    threshold: HarmBlockThreshold.BLOCK_NONE
                 },
                 {
-                    category: 'HARM_CATEGORY_DANGEROUS_CONTENT',
-                    threshold: 'OFF' as const
+                    category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+                    threshold: HarmBlockThreshold.BLOCK_NONE
                 }
             ]
         });
 
         const result = await model.generateContent({ contents });
         const response = result.response;
-        
+
         // Check if response was blocked
         const candidates = response.candidates;
         if (!candidates || candidates.length === 0) {
@@ -283,9 +281,9 @@ export class GeminiService {
             // This is retryable - other models might not block
             throw new Error('Response was blocked by safety filters');
         }
-        
+
         const candidate = candidates[0];
-        
+
         // Check finish reason first (before trying to get text)
         if (candidate.finishReason && candidate.finishReason !== 'STOP') {
             if (candidate.finishReason === 'SAFETY' || candidate.finishReason === 'PROHIBITED_CONTENT') {
@@ -310,7 +308,7 @@ export class GeminiService {
                 console.warn('Response finished with reason:', candidate.finishReason);
             }
         }
-        
+
         // Try to get the text
         let text: string;
         try {
@@ -320,14 +318,14 @@ export class GeminiService {
             console.warn('Could not extract text from response, likely blocked:', textError instanceof Error ? textError.message : String(textError));
             throw new Error('Response was blocked by safety filters');
         }
-        
+
         // Check if response was empty
         if (!text || text.trim().length === 0) {
             console.error('Empty response from model');
             // This is retryable - other models might provide a response
             throw new Error('Model returned empty response');
         }
-        
+
         return text;
     }
 
@@ -363,7 +361,7 @@ export class GeminiService {
 
         // Try each model in fallback sequence
         let lastError: Error | null = null;
-        
+
         for (const modelName of MODEL_FALLBACK_SEQUENCE) {
             try {
                 console.log(`Attempting to generate response with model: ${modelName}`);
@@ -373,7 +371,7 @@ export class GeminiService {
             } catch (error) {
                 lastError = error instanceof Error ? error : new Error(String(error));
                 console.warn(`Model ${modelName} failed:`, lastError.message);
-                
+
                 // If error is retryable (503, 429, etc.), try next model
                 if (this.isRetryableError(error)) {
                     console.log(`Retrying with next model in fallback sequence...`);
@@ -388,7 +386,7 @@ export class GeminiService {
 
         // All models failed
         console.error('All models in fallback sequence failed. Last error:', lastError?.message);
-        
+
         // If in production, return user-friendly message
         if (isProduction) {
             throw new Error(PRODUCTION_ERROR_MESSAGE);

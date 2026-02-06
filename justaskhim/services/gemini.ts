@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import type { Message, Intent } from "../types";
 
 // Get API URL from environment variable
@@ -33,10 +34,10 @@ export const sendMessageToJesus = async (
 ): Promise<ChatResponse> => {
   try {
     // Add version as query parameter if provided
-    const url = version 
+    const url = version
       ? `${API_URL}/api/chat?version=${version}`
       : `${API_URL}/api/chat`;
-    
+
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -140,4 +141,47 @@ export const checkAPIHealth = async (): Promise<boolean> => {
     console.error('Health check failed:', error);
     return false;
   }
+};
+
+/**
+ * Get an ephemeral token for Gemini Live API
+ * @param model Model name
+ * @returns Ephemeral token data
+ */
+export const getEphemeralToken = async (model: string): Promise<{ token: string }> => {
+  const response = await fetch(`${API_URL}/api/token?model=${model}`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error('Failed to get ephemeral token');
+  }
+  return response.json();
+};
+
+/**
+ * Check if the primary model should be used or if we are in failover mode.
+ * Failover persists for 1 hour or until session ends.
+ */
+export const getActiveModel = (): string => {
+  const PRIMARY_MODEL = 'gemini-2.5-flash-native-audio-dialog';
+  const SECONDARY_MODEL = 'gemini-2.5-flash-native-audio-preview-12-2025';
+
+  const failoverUntil = localStorage.getItem('gemini-failover-until');
+  if (failoverUntil) {
+    const expireTime = parseInt(failoverUntil, 10);
+    if (Date.now() < expireTime) {
+      return SECONDARY_MODEL;
+    } else {
+      localStorage.removeItem('gemini-failover-until');
+    }
+  }
+  return PRIMARY_MODEL;
+};
+
+/**
+ * Enable failover mode for 1 hour
+ */
+export const enableFailover = () => {
+  const ONE_HOUR = 60 * 60 * 1000;
+  localStorage.setItem('gemini-failover-until', (Date.now() + ONE_HOUR).toString());
 };

@@ -12,7 +12,11 @@ import {
 import type { Env, ChatRequest, ChatResponse, Message } from './types';
 
 // Create Hono app with environment bindings
-const app = new Hono<{ Bindings: Env }>();
+// Create Hono app with environment bindings and variables
+const app = new Hono<{
+    Bindings: Env,
+    Variables: { validatedBody: ChatRequest }
+}>();
 
 // Define allowed origins (update after deployment)
 const ALLOWED_ORIGINS = [
@@ -41,7 +45,7 @@ app.get('/api/health', (c) => {
     return c.json({
         status: 'ok',
         version: defaultVersion,
-        availableVersions: ['default', 'v1'],
+        availableVersions: ['default', 'v1', 'v2'],
         timestamp: Date.now(),
         environment: c.env.ENVIRONMENT || 'production'
     });
@@ -55,10 +59,11 @@ app.get('/api/version', (c) => {
     const defaultVersion = c.env.DEFAULT_VERSION || 'default';
     return c.json({
         current: defaultVersion,
-        available: ['default', 'v1'],
+        available: ['default', 'v1', 'v2'],
         description: {
-            default: 'Latest version with OUTPUT_ANALYSIS.md improvements',
-            v1: 'Version before OUTPUT_ANALYSIS.md changes (original prompts)'
+            default: 'Gemini 2.5 Flash Native Audio (Voice Mode)',
+            v1: 'Legacy Text Mode (Original Prompts)',
+            v2: 'Gemini 2.5 Flash Native Audio (Voice Mode)'
         }
     });
 });
@@ -93,9 +98,9 @@ app.post('/api/chat', async (c) => {
         // Get version from query parameter, header, or environment variable (default: "default")
         const versionParam = c.req.query('version') || c.req.header('X-API-Version');
         const version = versionParam || c.env.DEFAULT_VERSION || 'default';
-        
+
         // Initialize appropriate service based on version
-        const gemini = version === 'v1' 
+        const gemini = version === 'v1'
             ? new GeminiServiceV1(c.env.GEMINI_API_KEY)
             : new GeminiService(c.env.GEMINI_API_KEY);
         const db = new DatabaseService(c.env.DB);
@@ -147,34 +152,54 @@ app.post('/api/chat', async (c) => {
         return c.json(response);
     } catch (error) {
         console.error('Chat endpoint error:', error);
-        
-        // Log more details for debugging
-        if (error instanceof Error) {
-            console.error('Error message:', error.message);
-            console.error('Error stack:', error.stack);
-        }
 
         // Return production-friendly error message
         const isDev = c.env.ENVIRONMENT === 'development';
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        
-        // Check if error message is already production-friendly
-        const isProductionMessage = errorMessage.includes("can't answer this at the moment") || 
-                                    errorMessage.includes("try again in a moment");
-        
-        // Use the error message if it's already production-friendly, otherwise use default
-        const userMessage = isProductionMessage 
-            ? errorMessage 
-            : "I can't answer this at the moment. Please try again in a moment.";
-
         return c.json(
             {
                 error: 'Failed to process message',
-                message: userMessage,
-                ...(isDev && { details: errorMessage })
+                message: "I can't answer this at the moment. Please try again in a moment.",
+                ...(isDev && { details: error instanceof Error ? error.message : String(error) })
             },
             500
         );
+    }
+});
+
+/**
+ * Generate Ephemeral Token for Gemini Live API
+ * POST /api/token
+ */
+app.post('/api/token', async (c) => {
+    try {
+        const apiKey = c.env.GEMINI_API_KEY;
+        if (!apiKey) {
+            return c.json({ error: 'API key not configured' }, 500);
+        }
+
+        const model = c.req.query('model') || 'gemini-2.5-flash-native-audio-dialog';
+        const url = `https://generativelanguage.googleapis.com/v1alpha/models/${model}:createEphemeralToken?key=${apiKey}`;
+
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({}),
+        });
+
+        if (!response.ok) {
+            const error = await response.text();
+            console.error('Failed to create ephemeral token:', error);
+            return c.json({ error: 'Failed to create ephemeral token', details: error }, response.status as any);
+        }
+
+        const data = await response.json();
+        // Explicitly return only the token to ensure no other data (like key info) is leaked
+        return c.json({ token: data.token });
+    } catch (error) {
+        console.error('Token endpoint error:', error);
+        return c.json({ error: 'Internal server error' }, 500);
     }
 });
 
@@ -261,6 +286,44 @@ app.get('/', (c) => {
  */
 app.notFound((c) => {
     return c.json({ error: 'Not found' }, 404);
+});
+
+/**
+ * Add message to conversation history
+ * POST /api/history
+ */
+app.post('/api/history', async (c) => {
+    try {
+        const body = await c.req.json();
+        const { sessionId, role, content } = body;
+
+        if (!sessionId || !role || !content) {
+            return c.json({ error: 'Missing required fields' }, 400);
+        }
+
+        const db = new DatabaseService(c.env.DB);
+
+        // Ensure session exists
+        const ip = c.req.header('CF-Connecting-IP') || 'unknown';
+        const ipHash = await hashIP(ip);
+        const userAgent = c.req.header('User-Agent');
+        await db.upsertSession(sessionId, userAgent, ipHash);
+
+        const message: Message = {
+            id: `${sessionId}-${Date.now()}-${role}`,
+            role: role as 'user' | 'model',
+            content,
+            intent: 'unknown', // Voice chat generally has text-based intent as unknown for now
+            timestamp: Date.now()
+        };
+
+        await db.saveMessage(message, sessionId);
+
+        return c.json({ success: true, messageId: message.id });
+    } catch (error) {
+        console.error('Save history error:', error);
+        return c.json({ error: 'Failed to save message' }, 500);
+    }
 });
 
 /**
