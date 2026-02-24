@@ -9,7 +9,7 @@ compatibility_date = "2024-12-03"
 [[d1_databases]]
 binding = "DB"
 database_name = "justaskhim"
-database_id = "a927c244-ac8b-4139-abda-e781405cc2b9"
+database_id = "2f1d3820-608c-4b5e-9f5b-78a0a4768db6"
 
 # Build configuration
 [build]

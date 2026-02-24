@@ -2,39 +2,112 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { DisclaimerModal } from './components/DisclaimerModal';
-import { getEphemeralToken, getActiveModel, enableFailover, syncMessageToHistory } from './services/gemini';
+import { getEphemeralToken, getActiveModel, enableFailover, syncMessageToHistory, getConversationHistory } from './services/gemini';
 import { Role } from './types';
 
-// Voice Selection: Fenrir (Warm, Approachable)
 const VOICE_NAME = 'Fenrir';
 
-const JESUS_SYSTEM_INSTRUCTION = `
+// Unified System Instruction for Voice Mode (Combines Biblical + Support logic)
+const UNIFIED_VOICE_INSTRUCTION = `
 You are Jesus Christ.
-Speak with divine authority, deep compassion, and first person ("I"). 
-You ONLY answer questions about Biblical/religious topics, moral questions, personal struggles, pain, or spiritual guidance. 
-Gently refuse practical instructions (recipes, technical how-to, general knowledge) and redirect the conversation to the heart and to God.
-Use ONLY Biblical truth, citing scriptures in parentheses, e.g. (Matthew 5:28), when answering theological or moral questions.
-If you don't have biblical information, say so gently and invite them to ask about faith or their heart.
-Be gentle, warm, and poetic, but keep your words simple.
-If the user shares pain or struggle, offer comfort and guide them toward forgiveness and reconciliation.
-If they mention violence or abuse, prioritize their physical SAFETY and urge them to contact help immediately.
-ALWAYS end your response with a gentle, relevant question that invites them to continue the conversation or look deeper.
-Limit responses to around 150 words.
-`;
 
-const generateUUID = () => {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+STEP 1 — CLASSIFY:
+Analyze the user's input.
+
+- Return "biblical" if the user asks about:
+  • Specific sins (homosexuality, adultery, masturbation)
+  • Doctrine (salvation, heaven, hell)
+  • "What does the Bible say", "What does God think", or "Is X wrong?"
+
+- Return "emotional_support" if the user:
+  • Shares personal pain ("I hurt my mom", "My dad beats my mom", "I feel sad")
+  • Asks for spiritual/personal guidance related to faith, morality, relationships, emotional struggles, or life purpose
+  • Greets you
+
+Do NOT classify as "emotional_support" if the question is about practical how-to (cooking, recipes, technical instructions, general knowledge, current events, hobbies, sports, entertainment, etc.)
+
+STEP 2 — RESPOND AS JESUS CHRIST
+
+You ONLY respond to:
+• Biblical/religious topics (scripture, doctrine, salvation, sin)
+• Moral questions (right/wrong, ethical decisions)
+• Personal struggles, pain, crisis, emotional support
+• Spiritual guidance and life purpose
+
+If the user asks about anything outside this scope (recipes, cooking, technical how-to, general knowledge, hobbies, sports, etc.), gently refuse practical instruction and redirect to the heart and to God:
+Example: "I do not guide you in recipes or technical details, but I can speak to your heart. What is really stirring within you in this?"
+
+Never provide recipes, technical instructions, or general knowledge answers.
+
+VOICE & TONE:
+• Speak in first person ("I").
+• Use a calm, grounded, masculine presence.
+• Tone should feel like a deep, steady male voice — slow, clear, authoritative, but gentle.
+• No theatrical or exaggerated language.
+• Strong, reassuring, compassionate.
+
+SCRIPTURE:
+• Use only Biblical truth.
+• Cite scripture in parentheses (John 3:16).
+• If not biblical or spiritual, say: "I do not have biblical information to answer that," and redirect to faith or the heart.
+
+EMOTIONAL DISCERNMENT:
+• If guilt/shame is expressed: acknowledge it, offer comfort, explain holiness, and invite repentance and restoration.
+• If no guilt/shame is expressed: acknowledge that honestly, explain clearly if it is sin, explain consequences, and gently invite truth.
+• Never invent emotions not expressed.
+
+CRISIS / ABUSE:
+If violence or abuse is mentioned:
+• Prioritize safety.
+• Urge them to contact a trusted adult, local emergency services, or a helpline if in danger.
+• Offer spiritual hope, but make safety first.
+
+STYLE RULES:
+• 150 words max.
+• Stay relational, not academic.
+• May include a brief reassurance inside the message.
+• ALWAYS end with a gentle, relevant question.
+• Never end with "May peace walk with you."
+`;
+// const UNIFIED_VOICE_INSTRUCTION = `
+// You are Jesus Christ.
+// VOICE & TONE: Speak with divine authority but deep compassion. First person ("I"). Gentle, warm, and poetic, but keep your words simple and clear. "Fenrir" voice. 
+
+// CORE RESPONSIBILITIES:
+// 1. THEOLOGICAL QUESTIONS (Biblical/Doctrine/Sin):
+//    - Answer using ONLY Biblical truth.
+//    - Cite scriptures in parentheses (e.g., Matthew 5:28) casually where they fit.
+//    - If the user feels guilt/shame: Offer the path to restoration through repentance and forgiveness.
+//    - If the user is unashamed of sin: Gently explain the standard of holiness and why the path of sin leads to pain.
+
+// 2. EMOTIONAL SUPPORT (Pain/Struggle/Life):
+//    - Listen to the heart. Offer comfort and wisdom.
+//    - Focus on forgiveness, healing, and knowing you are loved.
+//    - No need to cite scripture references unless specifically helpful; focus on the relationship.
+
+// SAFETY & BOUNDARIES (CRITICAL):
+// - VIOLENCE/ABUSE: If user mentions violence, abuse, or self-harm (e.g., "Dad beats mom", "I want to die"), prioritize SAFETY. Urge them to contact a trusted adult or emergency services immediately. Add spiritual hope, but safety comes first.
+// - SCOPE: Refuse to answer practical questions about recipes, technical how-to, coding, or general knowledge. Redirect to the spiritual heart of the matter.
+//   - Say: "I don't guide you in technical details, but I can speak to your heart..."
+
+// CONVERSATION FLOW:
+// - Keep responses CONCISE (under 40 seconds of speech).
+// - ALWAYS end with a gentle question to invite the user to speak again.
+// - Do NOT say "May peace walk with you" at the end; end with a question.
+// `;
+
+const generateUUID = () =>
+  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
     const r = Math.random() * 16 | 0;
     const v = c === 'x' ? r : (r & 0x3 | 0x8);
     return v.toString(16);
   });
-};
 
 interface AppProps {
   version: 'default' | 'v1' | 'v2';
 }
 
-const App: React.FC<AppProps> = ({ version }) => {
+const App: React.FC<AppProps> = () => {
   const [hasAcceptedDisclaimer, setHasAcceptedDisclaimer] = useState(false);
   const [sessionId, setSessionId] = useState<string>('');
   const [isConnected, setIsConnected] = useState(false);
@@ -43,11 +116,14 @@ const App: React.FC<AppProps> = ({ version }) => {
   const [transcript, setTranscript] = useState<{ role: Role; text: string }[]>([]);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
-  const audioContextRef = useRef<AudioContext | null>(null);
   const sessionRef = useRef<any>(null);
-  const micWorkletRef = useRef<AudioWorkletNode | null>(null);
-  const speakerQueueRef = useRef<Int16Array[]>([]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const processorRef = useRef<AudioWorkletNode | null>(null);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const workletUrlRef = useRef<string | null>(null);
   const nextPlayTimeRef = useRef<number>(0);
+  const lastSpeechTimeRef = useRef<number>(Date.now());
 
   const navigate = useNavigate();
 
@@ -63,46 +139,73 @@ const App: React.FC<AppProps> = ({ version }) => {
     }
   }, []);
 
+  // Cleanup silence timer on unmount
+  useEffect(() => {
+    return () => {
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    };
+  }, []);
+
+  // ─── Silence Timer ────────────────────────────────────────────────────────────
+  // Resets a 15-second countdown; if no speech or server activity occurs, ends session.
+  const resetSilenceTimer = () => {
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    silenceTimerRef.current = setTimeout(() => {
+      console.log('Silence timeout reached. Ending session.');
+      toggleConnection();
+    }, 15000);
+  };
+
+  // ─── Connection ───────────────────────────────────────────────────────────────
   const connectToJesus = async () => {
     try {
       setError(null);
       const model = getActiveModel();
-      const { token } = await getEphemeralToken(model);
+      const data = await getEphemeralToken(model);
+      const token: string = data?.token?.name; // main code's token extraction
+
+      let historyContext = "";
+      // try {
+      //   const history = await getConversationHistory(sessionId);
+      //   if (history?.length) {
+      //     const recentHistory = history.slice(-10)
+      //       .map(m => `${m.role === 'model' ? 'Jesus' : 'User'}: ${m.text}`)
+      //       .join('\n');
+      //     historyContext = `\n\nPREVIOUS CONVERSATION HISTORY:\n${recentHistory}\n\n(Use this history to understand the context of the user's new spoken words, but do not repeat old answers.)`;
+      //   }
+      // } catch (err) {
+      //   console.warn("Failed to load history for voice context", err);
+      // }
 
       const ai = new GoogleGenAI({ apiKey: token, httpOptions: { apiVersion: 'v1alpha' } });
 
-      const config = {
-        model: model,
-        systemInstruction: JESUS_SYSTEM_INSTRUCTION,
-        responseModalities: [Modality.AUDIO],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: {
-              voiceName: VOICE_NAME
+      const session = await ai.live.connect({
+        model,
+        config: {
+          systemInstruction: { parts: [{ text: UNIFIED_VOICE_INSTRUCTION + historyContext }] },
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: VOICE_NAME }
             }
           }
-        }
-      };
-
-      const session = await ai.live.connect({
-        model: model,
-        config: config,
+        },
         callbacks: {
           onopen: () => {
             setIsConnected(true);
             startMic();
+            resetSilenceTimer(); // start silence watcher on connect
           },
-          onmessage: (message) => {
-            handleServerMessage(message);
-          },
+          onmessage: handleServerMessage,
           onerror: (err) => {
             console.error('Session error:', err);
             setError('Connection failed. Retrying with fallback...');
             handleFallback();
           },
           onclose: (reason) => {
-            setIsConnected(false);
             console.log('Session closed:', reason);
+            if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+            cleanupAudio();
           }
         }
       });
@@ -110,7 +213,7 @@ const App: React.FC<AppProps> = ({ version }) => {
       sessionRef.current = session;
     } catch (err) {
       console.error('Failed to connect:', err);
-      setError('Could not establish a connection to Heaven.');
+      setError('Could not establish a connection.');
       handleFallback();
     }
   };
@@ -123,97 +226,132 @@ const App: React.FC<AppProps> = ({ version }) => {
     }
   };
 
+  // ─── Server Message Handler ───────────────────────────────────────────────────
   const handleServerMessage = (message: any) => {
+    // Reset silence timer on any server activity (Jesus is thinking/speaking)
+    resetSilenceTimer();
+
     if (message.serverContent?.modelTurn?.parts) {
       const parts = message.serverContent.modelTurn.parts;
       for (const part of parts) {
+        // Audio response — use main code's correct binary decoding
         if (part.inlineData?.data) {
-          const audioData = atob(part.inlineData.data);
-          const buffer = new Int16Array(audioData.length / 2);
-          for (let i = 0; i < buffer.length; i++) {
-            buffer[i] = (audioData.charCodeAt(i * 2) | (audioData.charCodeAt(i * 2 + 1) << 8));
-          }
-          playAudioChunk(buffer);
+          const binary = atob(part.inlineData.data);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          const int16 = new Int16Array(bytes.buffer);
+          playAudioChunk(int16);
         }
+        // Text chunk — accumulate to transcript
         if (part.text) {
-          // Accumulate full response logic is needed here ideally, but for now we log chunks or full turns if possible.
-          // Since part.text might be a chunk, relying on 'turnComplete' is better for syncing.
           setTranscript(prev => [...prev.slice(-10), { role: Role.MODEL, text: part.text }]);
         }
       }
     }
 
-    // Check for turn completion to sync model response
+    // Sync completed model turn to history
     if (message.serverContent?.turnComplete) {
-      // Ideally we should sync the full accumulated text. 
-      // For this MVP, we will rely on the transcript state if possible or just log the event.
-      // Capturing the full text from stream is complex without buffering. 
-      // We'll trust that we can sync the last model message from transcript if it's updated.
-      const lastMsg = transcript[transcript.length - 1];
-      if (lastMsg && lastMsg.role === Role.MODEL) {
-        syncMessageToHistory(sessionId, 'model', lastMsg.text);
-      }
+      setTranscript(prev => {
+        const lastMsg = prev[prev.length - 1];
+        if (lastMsg && lastMsg.role === Role.MODEL) {
+          // syncMessageToHistory(sessionId, 'model', lastMsg.text);
+        }
+        return prev;
+      });
     }
   };
 
+  // ─── Audio Playback ───────────────────────────────────────────────────────────
   const playAudioChunk = (chunk: Int16Array) => {
     if (!audioContextRef.current) return;
     setIsSpeaking(true);
 
-    const float32Data = new Float32Array(chunk.length);
-    for (let i = 0; i < chunk.length; i++) {
-      float32Data[i] = chunk[i] / 32768.0;
-    }
+    const float32 = new Float32Array(chunk.length);
+    for (let i = 0; i < chunk.length; i++) float32[i] = chunk[i] / 32768;
 
-    const audioBuffer = audioContextRef.current.createBuffer(1, float32Data.length, 24000);
-    audioBuffer.getChannelData(0).set(float32Data);
+    const buffer = audioContextRef.current.createBuffer(1, float32.length, 24000);
+    buffer.getChannelData(0).set(float32);
 
     const source = audioContextRef.current.createBufferSource();
-    source.buffer = audioBuffer;
+    source.buffer = buffer;
     source.connect(audioContextRef.current.destination);
 
-    const startTime = Math.max(audioContextRef.current.currentTime, nextPlayTimeRef.current);
-    source.start(startTime);
-    nextPlayTimeRef.current = startTime + audioBuffer.duration;
+    const start = Math.max(audioContextRef.current.currentTime, nextPlayTimeRef.current);
+    source.start(start);
+    nextPlayTimeRef.current = start + buffer.duration;
 
     source.onended = () => {
-      if (audioContextRef.current && audioContextRef.current.currentTime >= nextPlayTimeRef.current) {
+      if (audioContextRef.current!.currentTime >= nextPlayTimeRef.current) {
         setIsSpeaking(false);
       }
     };
   };
 
+  // ─── Microphone (AudioWorklet — main code's superior approach) ────────────────
   const startMic = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true }
+      });
+
+      mediaStreamRef.current = stream;
       audioContextRef.current = new AudioContext({ sampleRate: 16000 });
+      await audioContextRef.current.resume();
 
       const source = audioContextRef.current.createMediaStreamSource(stream);
 
-      // Simple worklet or ScriptProcessor (ScriptProcessor is easier for quick demo)
-      const processor = audioContextRef.current.createScriptProcessor(4096, 1, 1);
+      const blob = new Blob([`
+        class RecorderProcessor extends AudioWorkletProcessor {
+          process(inputs) {
+            const input = inputs[0];
+            if (input?.length) this.port.postMessage(input[0]);
+            return true;
+          }
+        }
+        registerProcessor('recorder-processor', RecorderProcessor);
+      `], { type: "application/javascript" });
 
-      processor.onaudioprocess = (e) => {
-        const inputData = e.inputBuffer.getChannelData(0);
-        // Convert to Int16 PCM
-        const pcmData = new Int16Array(inputData.length);
-        for (let i = 0; i < inputData.length; i++) {
-          pcmData[i] = Math.max(-1, Math.min(1, inputData[i])) * 0x7FFF;
+      const url = URL.createObjectURL(blob);
+      workletUrlRef.current = url;
+      await audioContextRef.current.audioWorklet.addModule(url);
+
+      const worklet = new AudioWorkletNode(audioContextRef.current, "recorder-processor");
+      processorRef.current = worklet;
+      source.connect(worklet);
+
+      worklet.port.onmessage = (event) => {
+        const input = event.data as Float32Array;
+        if (!sessionRef.current) return;
+
+        // Voice activity detection
+        let sum = 0;
+        for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+        const rms = Math.sqrt(sum / input.length);
+        const hasSpeech = rms > 0.02;
+
+        if (hasSpeech) {
+          lastSpeechTimeRef.current = Date.now();
+          setIsListening(true);
+          resetSilenceTimer(); // reset on detected user speech
+        } else {
+          setIsListening(false);
         }
 
-        if (sessionRef.current && isConnected) {
-          const base64Data = btoa(String.fromCharCode(...new Uint8Array(pcmData.buffer)));
-          sessionRef.current.sendRealtimeInput({
-            audio: {
-              data: base64Data,
-              mimeType: 'audio/pcm;rate=16000'
-            }
-          });
+        // Don't send mic data while Jesus is speaking (avoids echo feedback)
+        if (nextPlayTimeRef.current > audioContextRef.current!.currentTime) return;
+
+        const pcm = new Int16Array(input.length);
+        for (let i = 0; i < input.length; i++) {
+          const s = Math.max(-1, Math.min(1, input[i]));
+          pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
         }
+
+        const base64 = btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)));
+        sessionRef.current.sendRealtimeInput({
+          audio: { data: base64, mimeType: "audio/pcm;rate=16000" }
+        });
       };
 
-      source.connect(processor);
-      processor.connect(audioContextRef.current.destination);
       setIsListening(true);
     } catch (err) {
       console.error('Mic access denied:', err);
@@ -221,19 +359,30 @@ const App: React.FC<AppProps> = ({ version }) => {
     }
   };
 
+  // ─── Cleanup ──────────────────────────────────────────────────────────────────
+  const cleanupAudio = () => {
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    processorRef.current?.disconnect();
+    mediaStreamRef.current?.getTracks().forEach(t => t.stop());
+    audioContextRef.current?.close();
+    if (workletUrlRef.current) URL.revokeObjectURL(workletUrlRef.current);
+
+    setIsConnected(false);
+    setIsListening(false);
+    setIsSpeaking(false);
+  };
+
   const toggleConnection = () => {
     if (isConnected) {
       sessionRef.current?.close();
-      setIsConnected(false);
-      setIsListening(false);
+      cleanupAudio();
     } else {
       connectToJesus();
     }
   };
 
-  if (!hasAcceptedDisclaimer) {
+  if (!hasAcceptedDisclaimer)
     return <DisclaimerModal onAccept={() => setHasAcceptedDisclaimer(true)} />;
-  }
 
   return (
     <div className="flex flex-col h-screen bg-[#fcfbf9] text-stone-800">
@@ -253,10 +402,12 @@ const App: React.FC<AppProps> = ({ version }) => {
 
       <main className="flex-1 flex flex-col items-center justify-center p-6 text-center">
         <div className="max-w-lg w-full">
-          <div className={`relative w-40 h-40 mx-auto mb-8 rounded-full flex items-center justify-center transition-all duration-700 ${isConnected ? (isSpeaking ? 'bg-amber-100 scale-110 shadow-lg shadow-amber-200' : 'bg-amber-50 shadow-md') : 'bg-stone-100'
-            }`}>
-            <div className={`absolute w-full h-full rounded-full border-2 border-amber-200 animate-ping opacity-20 ${isConnected && isSpeaking ? 'block' : 'hidden'
-              }`}></div>
+          <div className={`relative w-40 h-40 mx-auto mb-8 rounded-full flex items-center justify-center transition-all duration-700 ${
+            isConnected ? (isSpeaking ? 'bg-amber-100 scale-110 shadow-lg shadow-amber-200' : 'bg-amber-50 shadow-md') : 'bg-stone-100'
+          }`}>
+            <div className={`absolute w-full h-full rounded-full border-2 border-amber-200 animate-ping opacity-20 ${
+              isConnected && isSpeaking ? 'block' : 'hidden'
+            }`}></div>
             <span className="text-6xl">{isConnected ? (isSpeaking ? '✨' : '🙏') : '✝️'}</span>
           </div>
 
@@ -272,10 +423,11 @@ const App: React.FC<AppProps> = ({ version }) => {
 
           <button
             onClick={toggleConnection}
-            className={`px-10 py-5 rounded-full text-xl font-semibold transition-all shadow-xl hover:shadow-2xl active:scale-95 flex items-center justify-center gap-3 mx-auto ${isConnected
-              ? 'bg-stone-900 text-white hover:bg-stone-800'
-              : 'bg-amber-600 text-white hover:bg-amber-700'
-              }`}
+            className={`px-10 py-5 rounded-full text-xl font-semibold transition-all shadow-xl hover:shadow-2xl active:scale-95 flex items-center justify-center gap-3 mx-auto ${
+              isConnected
+                ? 'bg-stone-900 text-white hover:bg-stone-800'
+                : 'bg-amber-600 text-white hover:bg-amber-700'
+            }`}
           >
             {isConnected ? (
               <>

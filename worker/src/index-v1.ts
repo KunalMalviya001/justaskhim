@@ -18,6 +18,7 @@ const ALLOWED_ORIGINS = [
     'http://localhost:5173',
     'http://localhost:3000',
     'https://justaskhim.pages.dev',
+    'https://justaskhim-cgc.pages.dev',
     // Add your custom domain here after setup
 ];
 

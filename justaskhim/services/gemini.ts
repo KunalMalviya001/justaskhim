@@ -2,14 +2,16 @@
 import type { Message, Intent } from "../types";
 
 // Get API URL from environment variable
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8787';
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8787";
+// const API_URL = "http://localhost:8787";
+// console.log(API_URL);
 
 export interface ChatResponse {
   text: string;
   intent: Intent;
   sessionId: string;
   timestamp: number;
-  version?: string; // 'default' or 'v1'
+  version?: string;
 }
 
 export interface ChatError {
@@ -20,28 +22,22 @@ export interface ChatError {
 
 /**
  * Send a message to the Jesus Chatbot API
- * @param currentInput User's message
- * @param sessionId Session ID for conversation tracking
- * @param history Conversation history (optional, for future use)
- * @param version API version to use ('default' or 'v1', optional)
- * @returns AI response
  */
 export const sendMessageToJesus = async (
   currentInput: string,
   sessionId: string,
   history?: Message[],
-  version?: string
+  version?: string,
 ): Promise<ChatResponse> => {
   try {
-    // Add version as query parameter if provided
     const url = version
       ? `${API_URL}/api/chat?version=${version}`
       : `${API_URL}/api/chat`;
 
     const response = await fetch(url, {
-      method: 'POST',
+      method: "POST",
       headers: {
-        'Content-Type': 'application/json',
+        "Content-Type": "application/json",
       },
       body: JSON.stringify({
         message: currentInput,
@@ -50,138 +46,153 @@ export const sendMessageToJesus = async (
     });
 
     if (!response.ok) {
-      // Handle rate limiting
       if (response.status === 429) {
-        const errorData = await response.json() as ChatError;
+        const errorData = (await response.json()) as ChatError;
         const retryAfter = errorData.retryAfter || 60;
         throw new Error(
-          `Too many requests. Please wait ${retryAfter} seconds before trying again.`
+          `Too many requests. Please wait ${retryAfter} seconds before trying again.`,
         );
       }
 
-      // Handle other errors
       if (response.status >= 500) {
-        throw new Error('Server error. Please try again in a moment.');
+        throw new Error("Server error. Please try again in a moment.");
       }
 
-      const errorData = await response.json() as ChatError;
-      throw new Error(errorData.message || errorData.error || 'Failed to send message');
-    }
-
-    const data = await response.json() as ChatResponse;
-    return data;
-  } catch (error) {
-    console.error('API Error:', error);
-
-    // Network errors
-    if (error instanceof TypeError && error.message.includes('fetch')) {
+      const errorData = (await response.json()) as ChatError;
       throw new Error(
-        'Cannot connect to the server. Please check your internet connection.'
+        errorData.message || errorData.error || "Failed to send message",
       );
     }
 
-    // Re-throw other errors
+    return (await response.json()) as ChatResponse;
+  } catch (error) {
+    console.error("API Error:", error);
+
+    if (error instanceof TypeError && error.message.includes("fetch")) {
+      throw new Error(
+        "Cannot connect to the server. Please check your internet connection.",
+      );
+    }
+
     throw error;
   }
 };
 
 /**
- * Get conversation history from the server
- * @param sessionId Session ID
- * @returns Array of messages
+ * Get conversation history
  */
 export const getConversationHistory = async (
-  sessionId: string
+  sessionId: string,
 ): Promise<Message[]> => {
   try {
     const response = await fetch(`${API_URL}/api/history/${sessionId}`);
 
     if (!response.ok) {
-      throw new Error('Failed to retrieve conversation history');
+      throw new Error("Failed to retrieve conversation history");
     }
 
     const data = await response.json();
     return data.messages || [];
   } catch (error) {
-    console.error('History retrieval error:', error);
-    return []; // Return empty array on error
+    console.error("History retrieval error:", error);
+    return [];
   }
 };
 
 /**
- * Clear conversation history on the server
- * @param sessionId Session ID
+ * Clear conversation history
  */
 export const clearConversationHistory = async (
-  sessionId: string
+  sessionId: string,
 ): Promise<void> => {
-  try {
-    const response = await fetch(`${API_URL}/api/history/${sessionId}`, {
-      method: 'DELETE',
-    });
+  const response = await fetch(`${API_URL}/api/history/${sessionId}`, {
+    method: "DELETE",
+  });
 
-    if (!response.ok) {
-      throw new Error('Failed to clear conversation history');
-    }
-  } catch (error) {
-    console.error('Clear history error:', error);
-    throw error;
+  if (!response.ok) {
+    throw new Error("Failed to clear conversation history");
   }
 };
 
 /**
- * Check API health
- * @returns Health status
+ * Sync a single message to the server history
+ */
+export const syncMessageToHistory = async (
+  sessionId: string,
+  role: string,
+  text: string,
+): Promise<void> => {
+  const response = await fetch(`${API_URL}/api/history/${sessionId}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      role,
+      text,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error("Failed to sync message to history");
+  }
+};
+
+/**
+ * API health check
  */
 export const checkAPIHealth = async (): Promise<boolean> => {
   try {
     const response = await fetch(`${API_URL}/api/health`);
     return response.ok;
   } catch (error) {
-    console.error('Health check failed:', error);
+    console.error("Health check failed:", error);
     return false;
   }
 };
 
 /**
- * Get an ephemeral token for Gemini Live API
- * @param model Model name
- * @returns Ephemeral token data
+ * Get ephemeral token for Gemini Live
  */
-export const getEphemeralToken = async (model: string): Promise<{ token: string }> => {
+export const getEphemeralToken = async (
+  model: string,
+): Promise<{ token: string }> => {
   const response = await fetch(`${API_URL}/api/token?model=${model}`, {
-    method: 'POST',
+    method: "POST",
   });
-  if (!response.ok) {
-    throw new Error('Failed to get ephemeral token');
+  if (!response) {
+    throw new Error("Failed to get ephemeral token");
   }
   return response.json();
 };
-
 /**
- * Check if the primary model should be used or if we are in failover mode.
- * Failover persists for 1 hour or until session ends.
+ * Pick active model (primary or failover)
  */
 export const getActiveModel = (): string => {
-  const PRIMARY_MODEL = 'gemini-2.5-flash-native-audio-dialog';
-  const SECONDARY_MODEL = 'gemini-2.5-flash-native-audio-preview-12-2025';
+  const PRIMARY_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
+  const SECONDARY_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
 
-  const failoverUntil = localStorage.getItem('gemini-failover-until');
+  const failoverUntil = localStorage.getItem("gemini-failover-until");
+
   if (failoverUntil) {
     const expireTime = parseInt(failoverUntil, 10);
     if (Date.now() < expireTime) {
       return SECONDARY_MODEL;
     } else {
-      localStorage.removeItem('gemini-failover-until');
+      localStorage.removeItem("gemini-failover-until");
     }
   }
+
   return PRIMARY_MODEL;
 };
 
 /**
- * Enable failover mode for 1 hour
+ * Enable failover for 1 hour
  */
 export const enableFailover = () => {
   const ONE_HOUR = 60 * 60 * 1000;
-  localStorage.setItem('gemini-failover-until', (Date.now() + ONE_HOUR).toString());
+  localStorage.setItem(
+    "gemini-failover-until",
+    (Date.now() + ONE_HOUR).toString(),
+  );
 };
